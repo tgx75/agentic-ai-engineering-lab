@@ -1,0 +1,38 @@
+
+[
+  {
+    "id": "TC01",
+    "category": "sum",
+    "question": "Calculate the sum of 10, 20, 30.",
+    "expected_tool": "calculate_sum",
+    "expected_result": 60
+  },
+  {
+    "id": "TC02",
+    "category": "average",
+    "question": "Calculate the average of 10, 20, 30, 40, 50.",
+    "expected_tool": "calculate_average",
+    "expected_result": 30
+  },
+  {
+    "id": "TC03",
+    "category": "filter",
+    "question": "Filter the records and return those with sales equal to 100. Records: A has sales 100, B has sales 200, C has sales 100.",
+    "expected_tool": "filter_records",
+    "expected_result": 2
+  },
+  {
+    "id": "TC04",
+    "category": "sum",
+    "question": "What is the total of 5, 15, 25, and 55?",
+    "expected_tool": "calculate_sum",
+    "expected_result": 100
+  },
+  {
+    "id": "TC05",
+    "category": "average",
+    "question": "Find the mean of 4, 8, 12, and 16.",
+    "expected_tool": "calculate_average",
+    "expected_result": 10
+  }
+]

@@ -1,0 +1,24 @@
+[
+    {
+        "timestamp": "2026-12-01T04:02:54.470967+00:00",
+        "tool_name": "calculate_sum",
+        "arguments": {
+            "values": [
+                5,
+                15,
+                25,
+                55
+            ]
+        },
+        "success": true,
+        "result": {
+            "success": true,
+            "tool": "calculate_sum",
+            "data": {
+                "operation": "sum",
+                "result": 100.0,
+                "count": 4
+            }
+        }
+    }
+]

@@ -1,0 +1,45 @@
+[
+    {
+        "timestamp": "2026-12-01T04:02:43.733843+00:00",
+        "tool_name": "filter_records",
+        "arguments": {
+            "records": [
+                {
+                    "name": "A",
+                    "sales": 100
+                },
+                {
+                    "name": "B",
+                    "sales": 200
+                },
+                {
+                    "name": "C",
+                    "sales": 100
+                }
+            ],
+            "field": "sales",
+            "value": 100
+        },
+        "success": true,
+        "result": {
+            "success": true,
+            "tool": "filter_records",
+            "data": {
+                "operation": "filter",
+                "field": "sales",
+                "value": 100,
+                "matched_count": 2,
+                "records": [
+                    {
+                        "name": "A",
+                        "sales": 100
+                    },
+                    {
+                        "name": "C",
+                        "sales": 100
+                    }
+                ]
+            }
+        }
+    }
+]

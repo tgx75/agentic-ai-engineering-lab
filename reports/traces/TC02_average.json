@@ -1,0 +1,25 @@
+[
+    {
+        "timestamp": "2026-12-01T04:02:33.859129+00:00",
+        "tool_name": "calculate_average",
+        "arguments": {
+            "values": [
+                10,
+                20,
+                30,
+                40,
+                50
+            ]
+        },
+        "success": true,
+        "result": {
+            "success": true,
+            "tool": "calculate_average",
+            "data": {
+                "operation": "average",
+                "result": 30.0,
+                "count": 5
+            }
+        }
+    }
+]
