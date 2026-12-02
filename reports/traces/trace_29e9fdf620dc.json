@@ -1,0 +1,87 @@
+{
+    "trace_id": "trace_29e9fdf620dc",
+    "plan_id": "plan_001",
+    "user_request": "First, calculate the sum of 10, 20, and 30. Then, take the result of the first calculation, add 20 to it, and calculate the average of these two values.",
+    "started_at": "2026-12-02T02:46:03.098699+00:00",
+    "completed_at": "2026-12-02T02:46:03.099971+00:00",
+    "duration_ms": 0.524,
+    "execution_order": [
+        "task_001",
+        "task_002"
+    ],
+    "tasks": [
+        {
+            "task_id": "task_001",
+            "tool_name": "calculate_sum",
+            "status": "completed",
+            "arguments": {
+                "values": [
+                    10,
+                    20,
+                    30
+                ]
+            },
+            "resolved_arguments": {
+                "values": [
+                    10,
+                    20,
+                    30
+                ]
+            },
+            "result": {
+                "operation": "sum",
+                "result": 60.0,
+                "count": 3
+            },
+            "error": null,
+            "started_at": "2026-12-02T02:46:03.098699+00:00",
+            "completed_at": "2026-12-02T02:46:03.099971+00:00",
+            "duration_ms": 0.269
+        },
+        {
+            "task_id": "task_002",
+            "tool_name": "calculate_average",
+            "status": "completed",
+            "arguments": {
+                "values": [
+                    {
+                        "$ref": "task_001",
+                        "path": "result"
+                    },
+                    20
+                ]
+            },
+            "resolved_arguments": {
+                "values": [
+                    60.0,
+                    20
+                ]
+            },
+            "result": {
+                "operation": "average",
+                "result": 40.0,
+                "count": 2
+            },
+            "error": null,
+            "started_at": "2026-12-02T02:46:03.099971+00:00",
+            "completed_at": "2026-12-02T02:46:03.099971+00:00",
+            "duration_ms": 0.153
+        }
+    ],
+    "summary": {
+        "plan_id": "plan_001",
+        "execution_order": [
+            "task_001",
+            "task_002"
+        ],
+        "total_tasks": 2,
+        "completed_tasks": 2,
+        "failed_tasks": 0,
+        "skipped_tasks": 0,
+        "pending_tasks": 0,
+        "running_tasks": 0,
+        "success": true,
+        "total_trace_tasks": 2,
+        "duration_ms": 0.524
+    }
+}

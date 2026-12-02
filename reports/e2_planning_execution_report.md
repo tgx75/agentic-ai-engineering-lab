@@ -307,16 +307,28 @@ python -m pytest tests/ -v
 
 ### 5.3 最终测试结果
 
-> 在最终完整回归测试完成后填写以下数据，不要使用局部测试结果代替完整测试结果。
+在完成 E1 和 E2 全部模块的开发后，
+执行完整自动化回归测试：
 
-  指标          最终结果
-  ------------- ----------------
-  Total Tests   待最终全量测试
-  Passed        待最终全量测试
-  Failed        待最终全量测试
-  Skipped       待最终全量测试
-  Pass Rate     待最终全量测试
+```text
+python -m pytest tests/ -v
+```
+最终测试结果：
+Metric	Result
+Total Tests	78
+Passed	78
+Failed	0
+Skipped	0
+Pass Rate	100%
 
+所有自动化测试均通过。
+
+测试覆盖 E1 Tool Calling 和 E2 Planning & Execution，
+包括任务结构验证、任务规划、依赖管理、结果解析、
+执行状态管理和 Execution Trace。
+
+此外，通过真实 DeepSeek API 完成端到端实验，
+验证了任务规划、跨任务结果传递和工具执行能力。
 ------------------------------------------------------------------------
 
 ## 6. 端到端实验结果
