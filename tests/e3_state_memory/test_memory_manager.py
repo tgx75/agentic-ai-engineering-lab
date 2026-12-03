@@ -59,6 +59,36 @@ def test_extractor_classifies_explicit_memory_types(tmp_path, text, memory_type)
     extractor = RuleBasedMemoryExtractor()
     candidate = extractor.extract([message], scope_type=MemoryScope.PROJECT, scope_id="p1")[0]
     assert candidate.memory.memory_type is memory_type
+    expected_scope = {
+        MemoryType.PROJECT_CONTEXT: MemoryScope.PROJECT,
+        MemoryType.TASK_CONTEXT: MemoryScope.TASK,
+        MemoryType.DECISION: MemoryScope.CONVERSATION,
+        MemoryType.FACT: MemoryScope.CONVERSATION,
+    }[memory_type]
+    assert candidate.scope_hint is expected_scope
+
+
+@pytest.mark.parametrize("text,expected_type,expected_scope", [
+    ("My name is Alex.", MemoryType.FACT, MemoryScope.USER),
+    ("我叫 Alex。", MemoryType.FACT, MemoryScope.USER),
+    ("我更喜欢月度报告。", MemoryType.USER_PREFERENCE, MemoryScope.USER),
+    ("My project is about Agentic AI Engineering Lab", MemoryType.PROJECT_CONTEXT, MemoryScope.PROJECT),
+    ("This task requires validating agent memory routes", MemoryType.TASK_CONTEXT, MemoryScope.TASK),
+    ("Please remember that the temporary status code is ORBIT 73.",
+     MemoryType.FACT, MemoryScope.CONVERSATION),
+])
+def test_rule_extractor_assigns_scope_hint_from_explicit_source_semantics(
+    tmp_path, text, expected_type, expected_scope
+):
+    db = Database(tmp_path / "explicit-scope-hint.db")
+    conversations = ConversationManager(db)
+    conversation = conversations.create_conversation()
+    message = conversations.add_message(conversation.conversation_id, MessageRole.USER, text)
+    candidate = RuleBasedMemoryExtractor().extract(
+        [message], scope_type=MemoryScope.CONVERSATION, scope_id=conversation.conversation_id
+    )[0]
+    assert candidate.memory.memory_type is expected_type
+    assert candidate.scope_hint is expected_scope
 
 
 def test_assistant_memory_requires_explicit_user_confirmation(tmp_path):
@@ -69,7 +99,73 @@ def test_assistant_memory_requires_explicit_user_confirmation(tmp_path):
         "I prefer monthly reports", metadata={"user_confirmed_memory": True})
     extractor = RuleBasedMemoryExtractor()
     assert extractor.extract([ordinary], scope_type=MemoryScope.USER, scope_id="u") == []
-    assert len(extractor.extract([confirmed], scope_type=MemoryScope.USER, scope_id="u")) == 1
+    confirmed_candidates = extractor.extract([confirmed], scope_type=MemoryScope.USER, scope_id="u")
+    assert len(confirmed_candidates) == 1
+    assert confirmed_candidates[0].scope_hint is MemoryScope.USER
+
+
+def test_llm_extractor_excludes_unconfirmed_assistant_messages(tmp_path):
+    db = Database(tmp_path / "llm-assistant-confirmation.db")
+    conversations = ConversationManager(db)
+    conversation = conversations.create_conversation()
+    unconfirmed = conversations.add_message(
+        conversation.conversation_id, MessageRole.ASSISTANT, "My name is Alex."
+    )
+    confirmed = conversations.add_message(
+        conversation.conversation_id, MessageRole.ASSISTANT, "My name is Alex.",
+        metadata={"user_confirmed_memory": True},
+    )
+
+    class MockLLM:
+        calls = 0
+
+        def chat_completion(self, messages, **kwargs):
+            self.calls += 1
+            source_id = confirmed.message_id
+            return type("Response", (), {"content": (
+                '{"candidates":[{"source_message_id":"' + source_id + '",'
+                '"memory_type":"fact","scope_hint":"USER","content":"My name is Alex",'
+                '"confidence":0.9,"metadata":{}}]}'
+            )})()
+
+    llm = MockLLM()
+    extractor = LLMMemoryExtractor(llm)
+    assert extractor.extract([unconfirmed], scope_type=MemoryScope.CONVERSATION,
+                             scope_id=conversation.conversation_id) == []
+    assert llm.calls == 0
+    extracted = extractor.extract([unconfirmed, confirmed], scope_type=MemoryScope.CONVERSATION,
+                                  scope_id=conversation.conversation_id)
+    assert len(extracted) == 1
+    assert extracted[0].source.message_id == confirmed.message_id
+    assert extracted[0].scope_hint is MemoryScope.USER
+
+
+def test_extractor_routes_project_statements_updates_and_explicit_withdrawals(tmp_path):
+    db, conversations, conv, message, manager = fixture_manager(tmp_path)
+    extractor = RuleBasedMemoryExtractor()
+    project = conversations.add_message(
+        conv.conversation_id, MessageRole.USER,
+        "My project is about sales forecasting with machine learning.",
+    )
+    update = conversations.add_message(
+        conv.conversation_id, MessageRole.USER, "I now prefer weekly reports."
+    )
+    withdrawal = conversations.add_message(
+        conv.conversation_id, MessageRole.USER,
+        "Please forget that I prefer monthly reports.",
+    )
+    project_candidate = extractor.extract(
+        [project], scope_type=MemoryScope.CONVERSATION, scope_id=conv.conversation_id
+    )[0]
+    update_candidate = extractor.extract(
+        [update], scope_type=MemoryScope.CONVERSATION, scope_id=conv.conversation_id
+    )[0]
+    assert project_candidate.memory.memory_type is MemoryType.PROJECT_CONTEXT
+    assert project_candidate.memory.content.startswith("Project context:")
+    assert update_candidate.memory.memory_type is MemoryType.USER_PREFERENCE
+    assert extractor.extract(
+        [withdrawal], scope_type=MemoryScope.CONVERSATION, scope_id=conv.conversation_id
+    ) == []
 
 
 def test_llm_extractor_is_injectable_and_candidates_remain_unpersisted(tmp_path):
@@ -78,22 +174,28 @@ def test_llm_extractor_is_injectable_and_candidates_remain_unpersisted(tmp_path)
     class MockResponse:
         content = ('{"candidates":[{"source_message_id":"' + message.message_id + '",'
                   '"memory_type":"user_preference","content":"monthly reports",'
-                  '"confidence":0.8,"metadata":{}}]}')
+                  '"scope_hint":"USER","confidence":0.8,"metadata":{}}]}')
 
     class MockLLM:
-        def chat_completion(self, messages, **kwargs): return MockResponse()
+        def chat_completion(self, messages, **kwargs):
+            self.messages = messages
+            return MockResponse()
 
     extractor = LLMMemoryExtractor(MockLLM())
     candidate = manager.extract_memories([message], scope_type=MemoryScope.USER, scope_id="u1")
     assert len(candidate) == 1  # The configured manager remains rule-based.
     proposed = extractor.extract([message], scope_type=MemoryScope.USER, scope_id="u1")
     assert proposed[0].source.message_id == message.message_id
+    assert proposed[0].scope_hint is MemoryScope.USER
+    assert "scope_hint" in extractor.llm_client.messages[0]["content"]
     assert manager.repository.list_all() == []
 
 
 @pytest.mark.parametrize("response", [
     '{"candidates":[{"source_message_id":"missing","memory_type":"fact","content":"guess","confidence":0.9}]}',
     '{"candidates":[{"source_message_id":"x","memory_type":"unknown","content":"x","confidence":2}]}',
+    '{"candidates":[{"source_message_id":"x","memory_type":"fact","scope_hint":"GLOBAL","content":"x","confidence":0.9}]}',
+    '{"candidates":[{"source_message_id":"x","memory_type":"fact","scope_hint":"USER","scope_id":"other-user","content":"x","confidence":0.9}]}',
     'not json',
 ])
 def test_llm_extractor_rejects_invalid_or_ungrounded_candidates(tmp_path, response):

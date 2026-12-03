@@ -30,50 +30,24 @@ Agent Engineering 技术体系。
 本项目采用渐进式开发方式，从基础工具调用开始，逐步扩展至复杂 Agent
 系统。
 
-  -----------------------------------------------------------------------------------------
-  实验              模块              核心技术                       状态
-  ----------------- ----------------- ------------------------------ ----------------------
-  E1                Tool Calling      Function Calling、Tool         已完成
-                                      Registry、Pydantic Validation
+| 实验 | 模块 | 核心技术 | 状态 |
+|---|---|---|---|
+| E1 | Tool Calling | Function Calling、Tool Registry、Pydantic Validation | 已完成 |
+| E2 | Planning & Execution | DAG、Topological Sorting、Result Resolver、Execution Trace | 已完成；78 项回归通过 |
+| E3 | State & Memory | Schema、SQLite、Context、Long-term Memory、FTS5/BM25、Agent Runtime | **E3.1–E3.6 已完成** |
+| E4 | RAG | Embedding、Vector Search、Retrieval-Augmented Generation | 待开发 |
+| E5 | Workflow & Multi-Agent | Workflow Orchestration、Multi-Agent Collaboration | 待开发 |
+| E6 | Evaluation | Agent Evaluation、Benchmark、Error Analysis | 待开发 |
 
-  E2                Planning &        Task Planning、Dependency      核心功能完成；78
-                    Execution         Graph、Topological             项自动化测试全部通过
-                                      Sorting、Result
-                                      Resolver、Execution
-                                      Engine、Execution Trace
+### 当前回归结果（2026-12-03）
 
-  E3                State & Memory    Conversation State、Memory     待开发
-                                      Management
+E3.6 Scope Routing 定向修复后，在 `agentic_lab` Conda 环境完成 E3、E1/E2 与全项目回归。E2 的真实 DeepSeek API 验证是历史阶段结果；本次最终回归未调用真实 API。
 
-  E4                RAG               Embedding、Vector              待开发
-                                      Search、Retrieval-Augmented
-                                      Generation
+- E3：**170 passed**，0 failed，0 skipped。
+- E1/E2：**78 passed**，0 failed，0 skipped。
+- 全量测试：**248 passed**，0 failed，0 skipped。
 
-  E5                Workflow &        Workflow                       待开发
-                    Multi-Agent       Orchestration、Multi-Agent
-                                      Collaboration
-
-  E6                Evaluation        Agent                          待开发
-                                      Evaluation、Benchmark、Error
-                                      Analysis
-  -----------------------------------------------------------------------------------------
-
-### E2 当前验收结果
-
-E2 已完成核心模块开发，并通过完整项目自动化测试及真实 DeepSeek API
-端到端验证。
-
--   完整自动化测试：**78 passed**
--   测试失败：**0**
--   端到端任务：**2 个任务全部完成**
--   Task 001：`calculate_sum`，结果为 `60.0`
--   Task 002：`calculate_average`，使用 Task 001 的实际结果 `60.0`
-    和数值 `20`，结果为 `40.0`
--   Execution Summary：`success = true`
--   Result Resolver：成功将前序任务结果解析为后续任务输入。
-
-以上结果仅代表当前代码版本和已执行测试场景，不代表系统已具备处理任意复杂工作流的能力。E2
-当前采用顺序执行，尚未实现并发调度。
+本次 E3 测试使用临时 SQLite 数据库和 Mock/确定性替代组件，不代表生产环境性能或真实 API 行为。
 
 ## 3. 技术栈
 
@@ -145,27 +119,35 @@ agentic-ai-engineering-lab/
 │   │   ├── main.py
 │   │   └── README.md
 │   │
-│   ├── e3_state_memory/
-│   ├── e4_rag/
-│   ├── e5_workflow_multi_agent/
-│   └── e6_evaluation/
+│   └── e3_state_memory/
+│       ├── schemas/                 # Conversation、Message、Memory、Context
+│       ├── storage/                 # SQLite、Repository、SQL migrations
+│       ├── conversation/            # ConversationManager
+│       ├── context/                 # TokenCounter、strategies、ContextBuilder
+│       ├── agent/                   # E1/E2 AgentRuntime adapter
+│       ├── memory_extractor.py
+│       ├── memory_manager.py
+│       ├── memory_retriever.py
+│       ├── evaluate_context.py
+│       ├── evaluate_retrieval.py
+│       ├── evaluate_agent.py
+│       └── README.md
+│
+├── docs/
+│   └── architecture.md
 │
 ├── reports/
-│   ├── traces/
-│   ├── e1_experiment_report.md
-│   ├── e2_planning_execution_report.md
+│   ├── e3_context_engineering_report.md
+│   ├── e3_memory_management_report.md
+│   ├── e3_memory_retrieval_report.md
+│   ├── e3_agent_integration_report.md
 │   ├── experiment_log.md
 │   └── lessons_learned.md
 │
 ├── tests/
-│   ├── test_e1_tools.py
-│   ├── test_e1_registry.py
-│   ├── test_e2_task_schema.py
-│   ├── test_e2_planner.py
-│   ├── test_e2_dependency_manager.py
-│   ├── test_e2_result_resolver.py
-│   ├── test_e2_execution_engine.py
-│   └── test_e2_execution_trace.py
+│   ├── test_e1_*.py
+│   ├── test_e2_*.py
+│   └── e3_state_memory/             # E3.1–E3.6 unit/integration tests
 │
 ├── .env.example
 ├── .gitignore
@@ -230,11 +212,16 @@ E2 运行需要有效的 DeepSeek API Key 和网络连接。真实 API
 python -m pytest tests/ -v
 ```
 
-**最近一次完整测试结果（2026-12-02）：**
+**最近一次完整测试结果（2026-12-03）：**
 
 ``` text
-78 passed in 1.98s
+E3: 170 passed
+E1/E2: 78 passed
+Full suite: 248 passed
+Failed: 0; Skipped: 0
 ```
+
+E3.6 的记忆候选通过 `scope_hint` 表达 USER、PROJECT、TASK 或 CONVERSATION 归属意图；Hint 不授予权限。Runtime 只将候选写入唯一匹配的显式授权 Scope，否则降级到来源会话；`scope_id` 由 Runtime 授权或当前会话决定。FACT 和 DECISION 按来源语义路由，提取器或模型不能覆盖 Scope ID。检索也仅限于获授权 Scope 与当前会话。
 
 测试覆盖范围包括：
 
@@ -247,6 +234,10 @@ python -m pytest tests/ -v
 -   Result reference resolution
 -   Execution state management
 -   Execution trace generation
+-   E3 Conversation/Memory schema and SQLite persistence
+-   Context strategies, token budgets, and tool-call integrity
+-   Memory lifecycle, scope isolation, and FTS5/BM25 retrieval
+-   E1/E2 Agent Runtime integration and failure recovery
 
 每个实验均采用独立测试文件，便于定位问题和验证模块行为。后续代码发生变化后，应重新运行完整测试；本
 README 中的测试结果代表本次记录的验收结果。
@@ -272,7 +263,11 @@ README 中的测试结果代表本次记录的验收结果。
   ----------------------------------------------- --------------------------------------
   `experiments/e2_planning_execution/README.md`   E2 模块说明、架构、运行方式和限制
 
+  `experiments/e3_state_memory/README.md`          E3.1–E3.6 模块说明、运行方式和限制
+
   `reports/e2_planning_execution_report.md`       E2 实验设计、方法、结果和讨论
+
+  `reports/e3_*_report.md`                        E3.3–E3.6 实验设计、实际结果和限制
 
   `reports/experiment_log.md`                     跨 E1--E6 的项目开发进度与实验记录
 

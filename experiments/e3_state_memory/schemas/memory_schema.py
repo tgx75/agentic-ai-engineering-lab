@@ -22,6 +22,8 @@ class MemoryStatus(str, Enum):
 
 
 class MemoryScope(str, Enum):
+    """Memory ownership domain; scope IDs are opaque and authorized by the caller."""
+
     USER = "user"
     PROJECT = "project"
     CONVERSATION = "conversation"

@@ -1,6 +1,24 @@
 # E3 状态与记忆
 
-E3.1–E3.5 覆盖 Pydantic 状态 Schema、SQLite 持久化、Context Engineering、长期记忆管理与 FTS5/BM25 记忆检索。Agent 端到端集成与系统级评估仍属于后续阶段。
+**阶段状态：E3.1–E3.6 已完成。** 本目录包含 Pydantic State Schema、SQLite Conversation/Memory 存储、Working Memory 与 Context Engineering、Long-term Memory 生命周期、FTS5/BM25 检索，以及连接 E1/E2 的 Agent Runtime。
+
+最新最终回归（2026-12-03，E3.6 Scope Routing 定向修复后）：E3 **170 passed**；E1/E2 **78 passed**；全项目 **248 passed**；failed **0**；skipped **0**。自动化测试和评估脚本使用临时 SQLite、Mock 或确定性替代组件；本次回归没有调用真实 DeepSeek API。真实 API 仅由手动 Demo 在用户显式配置后调用。
+
+```mermaid
+flowchart LR
+  E1[E1 Tool Registry] --> RT[E3.6 AgentRuntime]
+  E2P[E2 Planner] --> RT
+  RT --> E2X[E2 ExecutionEngine]
+  E2X --> E1
+  RT --> CM[ConversationManager]
+  RT --> CB[ContextBuilder]
+  RT --> MM[MemoryManager]
+  RT --> MR[MemoryRetriever]
+  CM --> DB[(SQLite)]
+  MM --> DB
+  MR --> FTS[FTS5 / BM25]
+  FTS --> DB
+```
 
 ## 初始化与使用
 
@@ -23,6 +41,8 @@ manager.add_message(conversation.conversation_id, MessageRole.USER, "分析销�
 
 ```bash
 conda run -n agentic_lab python -m pytest tests/e3_state_memory/ -v
+conda run -n agentic_lab python -m pytest tests/ -v
+conda run -n agentic_lab python -m compileall -q experiments/e3_state_memory
 ```
 
 ## 数据库关系
@@ -64,7 +84,7 @@ Context Snapshot 的 `recent_messages` 按时间顺序保存系统指令和所�
 运行可复现实验：
 
 ```bash
-python -m experiments.e3_state_memory.evaluate_context
+conda run -n agentic_lab python -m experiments.e3_state_memory.evaluate_context
 ```
 
 脚本创建临时数据库，对固定的中文标注对话分别测量三种策略，每种默认重复 200 次；输出近似 token 数、重要事实保留率、当前请求保留、工具组完整性、预算违规、平均延迟与 p95。运行结果和限制记录在 `reports/e3_context_engineering_report.md`。
@@ -78,7 +98,42 @@ SQLite 版本 2 创建 `memories_fts` trigram 全文索引，BM25 分数按升�
 三元组 tokenizer 支持中英文连续子串；不足三个字符的查询使用字面子串匹配，不产生 BM25 分数。运行固定检索评估：
 
 ```bash
-python -m experiments.e3_state_memory.evaluate_retrieval
+conda run -n agentic_lab python -m experiments.e3_state_memory.evaluate_retrieval
 ```
 
 评估数据为人工标注的合成样本，不是真实用户数据。指标、结果及限制见 `reports/e3_memory_retrieval_report.md`；记忆提取、冲突与生命周期设计见 `reports/e3_memory_management_report.md`。
+
+## E3.6 Memory-aware Agent Runtime
+
+候选记忆包含 `scope_hint`（`USER`、`PROJECT`、`TASK` 或 `CONVERSATION`），表示从来源消息判断的语义归属，不授予存储或检索权限。Runtime 只使用 `AgentRuntimeConfig.memory_scopes` 中唯一匹配的显式授权；无授权或同类型授权目标不唯一时，将共享范围候选降级到来源会话。`USER_PREFERENCE`、`PROJECT_CONTEXT`、`TASK_CONTEXT` 分别要求对应的 USER、PROJECT、TASK hint；`FACT` 与 `DECISION` 则依来源语义路由。实际 `scope_id` 始终由 Runtime 授权或当前 Conversation ID 决定，候选/LLM 不能指定覆盖。检索只查询获授权的 Scope ID 和当前会话 ID。
+
+E2 DAG 历史按 Execution Trace 的拓扑执行顺序逐个保存 assistant tool call 与 tool result。Message metadata 保留 Task ID、依赖、输入和解析参数、状态及结果；每个任务单独成组，避免把依赖任务呈现为并行调用。
+
+`agent.AgentRuntime` 组合现有 Conversation、Context、Memory、E2 Planner/Execution Engine 和 E1 Tool Registry。它接收注入的 Planner、ExecutionEngine 与回答生成器；`AgentRuntime.from_deepseek()` 提供手动 DeepSeek 运行入口，不在测试中实例化或调用真实 API。
+
+```python
+from experiments.e3_state_memory.agent import AgentRuntime, AgentRuntimeConfig, MemoryScopeGrant
+from experiments.e3_state_memory.schemas.memory_schema import MemoryScope
+
+runtime = AgentRuntime.from_deepseek(
+    config=AgentRuntimeConfig(
+        memory_scopes=(MemoryScopeGrant(scope_type=MemoryScope.PROJECT, scope_id="sales-forecasting"),),
+        token_budget=4096,
+    )
+)
+conversation = runtime.create_conversation("Sales forecasting")
+result = runtime.run_turn("Analyze the latest sales data.", conversation_id=conversation.conversation_id)
+print(result.response)
+```
+
+USER、PROJECT、TASK Scope 只有在 `memory_scopes` 明确授予 ID 后才参与检索；当前 CONVERSATION Scope 从会话 ID 自动确定。Conversation Scope 不跨会话检索。记忆先由提取器提出候选，再由 MemoryManager 验证、冲突分类和持久化。显式的 “I now prefer …” 可在仅存在一个相关冲突时更新原记忆，并将旧值和新来源保留在审计历史；其他冲突返回 `memory_conflicts` 等待上层处理。明确撤回语句会记录撤回消息来源并软删除匹配偏好。
+
+E2 Planner 目前只接受 `plan(user_request)`。`PlannerContextAdapter` 将已裁剪的历史和记忆加入规划输入，并把 TaskPlan 的 `user_request` 恢复为原始用户请求。E2 通过 E1 Registry 执行工具。工具调用与工具结果按完整组写入 Conversation；执行关联只记录 Conversation、用户 Message、Plan ID、Trace ID 和状态，不复制完整 Trace。
+
+手动交互 Demo（需要本机已配置的 DeepSeek 环境变量，不要把密钥写入命令或仓库）：
+
+```bash
+conda run -n agentic_lab python -m experiments.e3_state_memory.agent.demo --project-scope-id sales-forecasting
+```
+
+传入 `--conversation-id` 可继续一个 ACTIVE 会话；`--user-scope-id` 和 `--task-scope-id` 可显式授予相应范围。默认数据库路径为 `data/agentic_lab.db`。自动化集成测试全部使用临时数据库和确定性 Planner/回答器；运行 `python -m experiments.e3_state_memory.evaluate_agent` 可复现三种记忆条件对比。

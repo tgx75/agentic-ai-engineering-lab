@@ -303,7 +303,7 @@ Trace 记录。
 
 # E3 --- State & Memory
 
-**阶段状态：E3.1–E3.5 已完成（Batch 2 验收通过）**
+**阶段状态：E3.1–E3.6 已完成；E3.6 Scope Routing 定向修复已通过回归（2026-12-03）**
 
 ## E3.1 Schema 定向审查与修复（2026-12-03）
 
@@ -368,6 +368,20 @@ Trace 记录。
 - Final regression: E3 **129 passed** (4.63s), E1/E2 **78 passed** (2.43s), full suite **207 passed** (6.15s); failed **0**, skipped **0**.
 - 检索评估实际输出：P@3 0.333、Recall@3 1.000、MRR 1.000、NDCG@3 1.000、Scope Leakage 0/6；延迟 p50/p95/mean 为 6.699/9.310/6.709 ms（200 次）。数据集是 10 条合成记忆和 4 条人工标注查询，不代表真实用户语料。
 
+## E3.6 Agent Memory Integration（2026-12-03）
+
+- Runtime 集成 E1 Tool Registry、E2 Planner/Execution Engine 与 E3 Conversation、Context 和 Long-term Memory；支持跨会话的授权记忆检索、工具执行、完整消息持久化及 Plan/Trace 关联。
+- USER、PROJECT、TASK Scope 只检索配置中显式授权的 Scope ID；CONVERSATION Scope 由当前会话确定。E2 DAG 执行历史按实际 Trace 顺序保存 call/result，并在 metadata 保留任务 ID、依赖、解析参数、状态和结果。
+- E3.6 定向审查涵盖 Planner/provider 失败分类、Scope 隔离、事务回滚、工具失败和回答生成失败。早期 E3.6 初验为 E3 147 passed、全量 225 passed；封板审查回归为 E3 155 passed、指定 E1/E2 78 passed、全量 233 passed。均为历史阶段结果，完整数据见 E3.6 实验报告。
+- `evaluate_agent` 使用 30 次/条件的固定合成场景、临时 SQLite 和确定性 Planner/Answerer；Long-term Memory 条件在 30/30 次检索到目标记忆，scope leakage 为 0/30。结果只说明该合成路径，不代表真实用户质量或生产表现。
+
+### E3.6 Memory Extraction 与 Scope Routing 定向修复（2026-12-03）
+
+- Memory Candidate 新增必需的 `scope_hint`：USER、PROJECT、TASK 或 CONVERSATION。提取器按来源语义提出归属意图；归属不清楚时使用 CONVERSATION。助手消息仍须用户明确确认，来源 Message ID 必须来自输入消息。
+- Runtime 仅在存在唯一匹配授权时路由至 USER/PROJECT/TASK；缺少授权或同类型 grant 有多个目标时降级到来源 Conversation。CONVERSATION 绑定来源会话。`USER_PREFERENCE`、`PROJECT_CONTEXT`、`TASK_CONTEXT` 要求分别匹配对应 Hint；FACT 和 DECISION 按 Hint 与来源语义路由。候选及模型不能覆盖实际 `scope_id`。
+- 检索只使用显式授权的 Scope Type/ID 和当前 Conversation ID；未授权的用户、项目、任务 Scope 不参与读取。授权 ID 的真实性由调用方负责，本项目没有独立身份认证服务。
+- 最终回归：E3 **170 passed**（13.73s）；指定 E1/E2 **78 passed**（2.61s）；全量 **248 passed**（10.16s）；failed **0**、skipped **0**。`compileall` 与 `git diff --check` 通过。全部自动化测试使用临时 SQLite/Mock，不调用真实 DeepSeek API。
+
 # E4 --- Retrieval-Augmented Generation (RAG)
 
 **阶段状态：待开发**
@@ -417,8 +431,7 @@ Trace 记录。
 
 # 项目级后续计划
 
-1.  在 E2 通过最终验收后，完成 Git 提交和远程推送。
-2.  开始 E3 State & Memory。
-3.  为 E3 建立独立模块、测试和实验报告。
-4.  每完成一个实验阶段，更新本日志、项目根 README 和对应实验报告。
-5.  以实际代码、自动化测试和可复查实验记录作为阶段完成依据。
+1.  E3.1–E3.6 已完成；Git 提交和 Push 等待人工授权。
+2.  后续按项目路线开展 E4 RAG 设计与实现。
+3.  E5 Workflow & Multi-Agent、E6 Agent Evaluation 仍待开发。
+4.  后续实验继续以实际代码、自动化测试和可复查数据作为验收依据。

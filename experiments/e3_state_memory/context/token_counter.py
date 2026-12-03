@@ -1,5 +1,6 @@
 """Replaceable token estimation interfaces. Approximate counts are not tokenizer output."""
 
+import json
 from typing import Protocol, Sequence
 
 from ..schemas.context_schema import ContextMessage, ContextSnapshot
@@ -38,7 +39,11 @@ class ApproximateTokenCounter:
         if not isinstance(message, (Message, ContextMessage)):
             raise TypeError("message must be Message or ContextMessage")
         role = message.role.value if isinstance(message, Message) else message.role
-        return self.count_text(role) + self.count_text(message.content) + 4
+        total = self.count_text(role) + self.count_text(message.content) + 4
+        tool_calls = message.metadata.get("tool_calls")
+        if tool_calls:
+            total += self.count_text(json.dumps(tool_calls, ensure_ascii=False, separators=(",", ":")))
+        return total
 
     def count_messages(self, messages: Sequence[Message | ContextMessage]) -> int:
         return sum(self.count_message(message) for message in messages)

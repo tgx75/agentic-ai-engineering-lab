@@ -189,11 +189,16 @@ class MemoryRepository:
 class ExecutionRepository:
     def __init__(self, database: Database): self.database = database
 
-    def link(self, conversation_id: str, message_id: str, plan_id: str, trace_id: str, status: str) -> str:
+    def link(self, conversation_id: str, message_id: str, plan_id: str, trace_id: str, status: str,
+             *, conn: sqlite3.Connection | None = None) -> str:
         from uuid import uuid4
         link_id = f"exec_{uuid4().hex}"
         now = _time(datetime.now(timezone.utc))
-        with self.database.transaction() as conn:
-            conn.execute("INSERT INTO execution_links VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                         (link_id, conversation_id, message_id, plan_id, trace_id, status, now, now))
+        sql = "INSERT INTO execution_links VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        args = (link_id, conversation_id, message_id, plan_id, trace_id, status, now, now)
+        if conn is not None:
+            conn.execute(sql, args)
+        else:
+            with self.database.transaction() as tx:
+                tx.execute(sql, args)
         return link_id

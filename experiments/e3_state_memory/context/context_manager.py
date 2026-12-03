@@ -42,23 +42,31 @@ class ContextManager:
                       strategy: ContextStrategy | None = None, relevant_memories=()) -> ContextSnapshot:
         active_strategy = strategy or self.strategy
         system = list(system_messages)
-        reserve = self.counter.count_messages(system) + self.counter.count_message(current_message)
+        required_cost = self.counter.count_messages(system) + self.counter.count_message(current_message)
         summary_cost = self.counter.count_text(summary) if summary else 0
-        memory_cost = sum(self.counter.count_text(memory.content) + 4 for memory in relevant_memories)
-        available = token_budget - reserve - summary_cost - memory_cost
+        available = token_budget - required_cost - summary_cost
         if available < 0: raise ValueError("System instructions, summary, and current request exceed token budget")
+        selected_memories = []
+        memory_cost = 0
+        for memory in relevant_memories:
+            item_cost = self.counter.count_text(memory.content) + 4
+            if item_cost <= available - memory_cost:
+                selected_memories.append(memory)
+                memory_cost += item_cost
+        available -= memory_cost
         chosen = active_strategy.select(messages, counter=self.counter, budget=available)
         combined = [*system, *chosen, current_message]
         estimated = self.counter.count_messages(combined) + summary_cost + memory_cost
         if estimated > token_budget: raise ValueError("Required context exceeds token budget")
         return ContextSnapshot(conversation_id=conversation_id, current_message=current_message,
                                summary=summary, recent_messages=[*system, *chosen],
-                               relevant_memories=list(relevant_memories),
+                               relevant_memories=selected_memories,
                                estimated_tokens=estimated, token_budget=token_budget,
                                metadata=ContextMetadata(strategy=active_strategy.name,
                                    truncated=len(chosen) < len(messages),
                                    omitted_message_count=max(0, len(messages)-len(chosen)),
-                                   attributes={"token_count_method": self.counter.method_name}))
+                                   attributes={"token_count_method": self.counter.method_name,
+                                               "omitted_memory_count": len(relevant_memories) - len(selected_memories)}))
 
     def get_context_snapshot(self, conversation_id: str, messages, **kwargs) -> ContextSnapshot:
         return self.build_context(conversation_id, messages, **kwargs)

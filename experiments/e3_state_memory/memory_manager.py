@@ -217,6 +217,24 @@ class MemoryManager:
                 return cur.rowcount == 1
         return self._set_status(memory_id, MemoryStatus.DELETED) is not None
 
+    def withdraw_memory(self, memory_id: str, source: MemorySource) -> bool:
+        """Record an explicit withdrawal and soft-delete the memory atomically."""
+        message = self.messages.get(source.message_id)
+        if message is None or message.conversation_id != source.conversation_id:
+            raise MemoryValidationError("Withdrawal source message is missing or mismatched")
+        with self.database.transaction(immediate=True) as conn:
+            row = conn.execute("SELECT status FROM memories WHERE memory_id=?", (memory_id,)).fetchone()
+            if row is None or row["status"] == MemoryStatus.DELETED.value:
+                return False
+            self.repository.add_source(memory_id, source, conn=conn)
+            cursor = conn.execute(
+                "UPDATE memories SET status=?, updated_at=? "
+                "WHERE memory_id=? AND status IN (?, ?)",
+                (MemoryStatus.DELETED.value, datetime.now(timezone.utc).isoformat(), memory_id,
+                 MemoryStatus.ACTIVE.value, MemoryStatus.ARCHIVED.value),
+            )
+            return cursor.rowcount == 1
+
     def _set_status(self, memory_id: str, status: MemoryStatus) -> Memory:
         with self.database.transaction() as conn:
             row = conn.execute("SELECT * FROM memories WHERE memory_id=?", (memory_id,)).fetchone()

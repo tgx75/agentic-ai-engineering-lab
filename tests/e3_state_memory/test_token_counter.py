@@ -20,6 +20,10 @@ def test_message_tool_and_many_message_counts():
     context_message = ContextMessage(role="tool", content="42", metadata={"tool_call_id": "call_1"})
     assert counter.count_message(message) > counter.count_text("42")
     assert counter.count_message(context_message) > 0
+    tool_call = ContextMessage(role="assistant", content="", metadata={
+        "tool_calls": [{"id": "c1", "function": {"name": "calculate_sum", "arguments": "{\"values\":[100,200]}"}}]
+    })
+    assert counter.count_message(tool_call) > counter.count_message(ContextMessage(role="assistant", content=""))
     assert counter.count_messages([message, context_message]) == counter.count_message(message) + counter.count_message(context_message)
     assert counter.count_context(ContextSnapshot(conversation_id="c", token_budget=100,
              recent_messages=[context_message])) > 0
