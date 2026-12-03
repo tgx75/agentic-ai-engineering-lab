@@ -16,7 +16,7 @@ class DatabaseVersionError(DatabaseError):
 
 
 class Database:
-    CURRENT_VERSION = 1
+    CURRENT_VERSION = 2
 
     def __init__(self, path: str | Path = "data/agentic_lab.db", *, timeout: float = 5.0):
         if str(path) == ":memory:":
@@ -34,21 +34,37 @@ class Database:
         return conn
 
     def initialize(self) -> None:
-        migration = Path(__file__).parent / "migrations" / "001_initial_schema.sql"
+        migrations = {
+            1: Path(__file__).parent / "migrations" / "001_initial_schema.sql",
+            2: Path(__file__).parent / "migrations" / "002_memory_fts.sql",
+        }
         try:
             with self.transaction() as conn:
                 version = conn.execute("PRAGMA user_version").fetchone()[0]
                 if version > self.CURRENT_VERSION:
                     raise DatabaseVersionError(f"Database version {version} is newer than supported {self.CURRENT_VERSION}")
-                if version < 1:
-                    for statement in migration.read_text(encoding="utf-8").split(";"):
-                        if statement.strip():
-                            conn.execute(statement)
-                    conn.execute("PRAGMA user_version = 1")
+                while version < self.CURRENT_VERSION:
+                    target_version = version + 1
+                    migration = migrations[target_version]
+                    self._execute_migration(conn, migration.read_text(encoding="utf-8"))
+                    conn.execute(f"PRAGMA user_version = {target_version}")
+                    version = target_version
         except DatabaseVersionError:
             raise
         except sqlite3.Error as exc:
             raise DatabaseError(f"Database initialization failed: {exc}") from exc
+
+    @staticmethod
+    def _execute_migration(conn: sqlite3.Connection, script: str) -> None:
+        statement = ""
+        for line in script.splitlines(keepends=True):
+            statement += line
+            if sqlite3.complete_statement(statement):
+                if statement.strip():
+                    conn.execute(statement)
+                statement = ""
+        if statement.strip():
+            raise DatabaseError("Migration ended with an incomplete SQL statement")
 
     @contextmanager
     def connection(self) -> Iterator[sqlite3.Connection]:

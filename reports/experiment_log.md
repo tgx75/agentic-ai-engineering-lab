@@ -303,7 +303,7 @@ Trace 记录。
 
 # E3 --- State & Memory
 
-**阶段状态：E3.1–E3.3 已完成；E3.4 Long-term Memory 与 E3.5 Memory Retrieval 待开发**
+**阶段状态：E3.1–E3.5 已完成（Batch 2 验收通过）**
 
 ## E3.1 Schema 定向审查与修复（2026-12-03）
 
@@ -357,6 +357,16 @@ Trace 记录。
 - 工具调用组以 assistant metadata 中的 `tool_calls[].id` 和 tool metadata 中的 `tool_call_id` 配对；不完整调用组及孤立 tool 消息不放入上下文。
 - 固定标注数据集使用临时 SQLite，每种策略重复 200 次。最终复跑的实际均值/p95 延迟（毫秒）：Last-N 4.214/5.847，Token Budget 4.285/6.070，Summary + Recent 4.200/5.737。历史事实保留率分别为 0/3、3/3、2/3；三者均保留当前请求及完整工具调用组，预算违规均为 0/200。
 - 最终详细回归：E3 101 passed（0 failed、0 skipped，3.18 秒）；全量 179 passed（0 failed、0 skipped，6.25 秒）。策略比较仅适用于本次小型合成样本，不外推为普遍质量结论。
+
+## E3.4–E3.5 长期记忆与检索（2026-12-03）
+
+- 新增长期记忆提取 Protocol、显式规则提取器、候选/正式记忆分离、Schema/来源验证、重复/相似/潜在冲突/独立分类、显式冲突解决、来源保留、更新历史与生命周期服务。
+- 保持 Migration 001 不变，新增 Migration 002：FTS5 trigram 虚拟表与事务触发器；数据库版本 1 可升级至版本 2，BM25 检索按分数升序，Scope/Type/生命周期过滤在 SQL 中完成。
+- 检索实验使用 10 条人工标注合成记忆、4 条 Ground Truth 查询，每条重复 50 次。详情和实际指标见 `reports/e3_memory_retrieval_report.md`。
+- 记忆管理方法、错误分析与限制见 `reports/e3_memory_management_report.md`。评估为小型合成样本，不能推广为真实用户检索质量。
+- 迁移验证包括 v1→v2 升级、重复初始化、失败回滚和索引回填；FTS 同步验证覆盖新增、更新、软/物理删除和事务回滚。真实 SQLite FTS5 能力已在本机 SQLite 3.54.1 验证。
+- Final regression: E3 **129 passed** (4.63s), E1/E2 **78 passed** (2.43s), full suite **207 passed** (6.15s); failed **0**, skipped **0**.
+- 检索评估实际输出：P@3 0.333、Recall@3 1.000、MRR 1.000、NDCG@3 1.000、Scope Leakage 0/6；延迟 p50/p95/mean 为 6.699/9.310/6.709 ms（200 次）。数据集是 10 条合成记忆和 4 条人工标注查询，不代表真实用户语料。
 
 # E4 --- Retrieval-Augmented Generation (RAG)
 

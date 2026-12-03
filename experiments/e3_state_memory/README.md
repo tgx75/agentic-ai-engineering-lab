@@ -1,6 +1,6 @@
 # E3 状态与记忆
 
-E3 当前已包含 Pydantic 状态 Schema 和 E3.2 SQLite 持久化基础设施。记忆检索、上下文构建和 Agent 集成属于后续阶段。
+E3.1–E3.5 覆盖 Pydantic 状态 Schema、SQLite 持久化、Context Engineering、长期记忆管理与 FTS5/BM25 记忆检索。Agent 端到端集成与系统级评估仍属于后续阶段。
 
 ## 初始化与使用
 
@@ -33,11 +33,12 @@ erDiagram
   conversations ||--o{ memory_sources : source_scope
   messages ||--o{ memory_sources : supports
   memories ||--o{ memory_sources : sourced_by
+  memories ||--o{ memories_fts : indexed_by
   conversations ||--o{ execution_links : tracks
   messages ||--o{ execution_links : triggers
 ```
 
-SQLite DDL 位于 `storage/migrations/001_initial_schema.sql`。关键约束包括 `UNIQUE(conversation_id, sequence_no)`、Memory Scope 检查（user/project/conversation/task）、记忆来源的消息/会话复合外键，以及执行关联的消息/会话复合外键和 Plan/Trace 唯一约束。数据库版本由 SQLite `user_version` 管理，当前版本为 1。
+业务表 DDL 位于 `storage/migrations/001_initial_schema.sql`；只读历史迁移不会改写。版本 2 的 `002_memory_fts.sql` 创建 FTS5 trigram 虚拟表与同步触发器。数据库版本由 SQLite `user_version` 管理，当前版本为 2。关键约束包括 `UNIQUE(conversation_id, sequence_no)`、Memory Scope 检查（user/project/conversation/task）、记忆来源和执行关联的消息/会话复合外键，以及 Plan/Trace 唯一约束。
 
 ## Repository 与事务
 
@@ -67,3 +68,17 @@ python -m experiments.e3_state_memory.evaluate_context
 ```
 
 脚本创建临时数据库，对固定的中文标注对话分别测量三种策略，每种默认重复 200 次；输出近似 token 数、重要事实保留率、当前请求保留、工具组完整性、预算违规、平均延迟与 p95。运行结果和限制记录在 `reports/e3_context_engineering_report.md`。
+
+## Long-term Memory 与 FTS5 Retrieval
+
+`MemoryManager` 统一管理候选提取、Schema 与来源验证、重复/相似/冲突分类、来源保留、更新历史、冲突显式解决、归档/恢复和逻辑/物理删除。`RuleBasedMemoryExtractor` 只提取明确表达的偏好、事实、项目/任务背景和决策；助手消息只有带有 `user_confirmed_memory=true` 才能成为候选。`LLMMemoryExtractor` 接受任意兼容 `chat_completion()` 的注入客户端，仅返回候选，并验证来源 ID/结构；不会自动持久化。本地自动化测试使用 Mock，不调用真实 API。
+
+SQLite 版本 2 创建 `memories_fts` trigram 全文索引，BM25 分数按升序（更负值优先）排列，不是相似度百分比。插入、内容/状态更新和物理删除由同事务触发器同步索引。Scope Type 与 Scope ID 作为业务表过滤条件，默认排除 ARCHIVED、DELETED 和 EXPIRED；可通过 `include_archived=True` 检索归档记忆。来源 ID 和创建时间随结果返回。
+
+三元组 tokenizer 支持中英文连续子串；不足三个字符的查询使用字面子串匹配，不产生 BM25 分数。运行固定检索评估：
+
+```bash
+python -m experiments.e3_state_memory.evaluate_retrieval
+```
+
+评估数据为人工标注的合成样本，不是真实用户数据。指标、结果及限制见 `reports/e3_memory_retrieval_report.md`；记忆提取、冲突与生命周期设计见 `reports/e3_memory_management_report.md`。

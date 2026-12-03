@@ -121,18 +121,69 @@ class MemoryRepository:
         with self.database.connection() as conn: row = conn.execute("SELECT * FROM memories WHERE memory_id=?", (memory_id,)).fetchone()
         return _memory(row) if row else None
 
-    def list_scope(self, scope_type: MemoryScope, scope_id: str, *, include_deleted: bool = False) -> list[Memory]:
+    def update(self, model: Memory, *, conn: sqlite3.Connection | None = None) -> Memory:
+        sql = ("UPDATE memories SET scope_type=?, scope_id=?, memory_type=?, content=?, confidence=?, "
+               "status=?, updated_at=?, expires_at=?, metadata_json=? WHERE memory_id=?")
+        args = (model.scope_type.value, model.scope_id, model.memory_type.value, model.content,
+                model.confidence, model.status.value, _time(model.updated_at), _time(model.expires_at),
+                Database.dump_json(model.metadata), model.memory_id)
+        if conn:
+            cursor = conn.execute(sql, args)
+            if cursor.rowcount != 1: raise KeyError(model.memory_id)
+        else:
+            with self.database.transaction() as tx:
+                cursor = tx.execute(sql, args)
+                if cursor.rowcount != 1: raise KeyError(model.memory_id)
+        return model
+
+    def list_sources(self, memory_id: str) -> list[MemorySource]:
         with self.database.connection() as conn:
-            rows = conn.execute("SELECT * FROM memories WHERE scope_type=? AND scope_id=?" + ("" if include_deleted else " AND status!='deleted'") + " ORDER BY created_at",
+            rows = conn.execute("SELECT * FROM memory_sources WHERE memory_id=? ORDER BY created_at, message_id",
+                                (memory_id,)).fetchall()
+        return [MemorySource(conversation_id=r["conversation_id"], message_id=r["message_id"],
+                             excerpt=r["excerpt"], created_at=r["created_at"]) for r in rows]
+
+    def list_all(self, *, include_archived: bool = False, include_deleted: bool = False) -> list[Memory]:
+        clauses = []
+        if not include_deleted: clauses.append("status != 'deleted'")
+        if not include_archived: clauses.append("status != 'archived'")
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        with self.database.connection() as conn:
+            rows = conn.execute("SELECT * FROM memories" + where + " ORDER BY created_at, memory_id").fetchall()
+        return [_memory(r) for r in rows]
+
+    def list_type(self, memory_type: MemoryType, *, include_archived: bool = False) -> list[Memory]:
+        statuses = "('active','archived')" if include_archived else "('active')"
+        with self.database.connection() as conn:
+            rows = conn.execute("SELECT * FROM memories WHERE memory_type=? AND status IN " + statuses +
+                                " ORDER BY created_at, memory_id",
+                                (memory_type.value,)).fetchall()
+        return [_memory(r) for r in rows]
+
+    def list_scope(self, scope_type: MemoryScope, scope_id: str, *, include_deleted: bool = False,
+                   include_archived: bool = False) -> list[Memory]:
+        status_clauses = []
+        if not include_deleted: status_clauses.append("status!='deleted'")
+        if not include_archived: status_clauses.append("status!='archived'")
+        status_filter = " AND " + " AND ".join(status_clauses) if status_clauses else ""
+        with self.database.connection() as conn:
+            rows = conn.execute("SELECT * FROM memories WHERE scope_type=? AND scope_id=?" + status_filter + " ORDER BY created_at",
                                 (scope_type.value, scope_id)).fetchall()
         return [_memory(r) for r in rows]
 
     def add_source(self, memory_id: str, source: MemorySource, *, conn: sqlite3.Connection | None = None) -> None:
-        sql = "INSERT INTO memory_sources VALUES (?, ?, ?, ?, ?)"
+        sql = "INSERT OR IGNORE INTO memory_sources VALUES (?, ?, ?, ?, ?)"
         args = (memory_id, source.conversation_id, source.message_id, source.excerpt, _time(source.created_at))
         if conn: conn.execute(sql, args)
         else:
             with self.database.transaction() as tx: tx.execute(sql, args)
+
+    def find_normalized(self, scope_type: MemoryScope, scope_id: str, memory_type: MemoryType,
+                        normalized_content: str) -> list[Memory]:
+        with self.database.connection() as conn:
+            rows = conn.execute("SELECT * FROM memories WHERE scope_type=? AND scope_id=? AND memory_type=? AND status='active'",
+                                (scope_type.value, scope_id, memory_type.value)).fetchall()
+        return [_memory(r) for r in rows if " ".join(r["content"].casefold().split()) == normalized_content]
 
 
 class ExecutionRepository:

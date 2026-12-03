@@ -51,6 +51,7 @@ class ApproximateTokenCounter:
             total = self.count_messages(messages)
             if context.summary:
                 total += self.count_text(context.summary)
+            total += sum(self.count_text(memory.content) + 4 for memory in context.relevant_memories)
             return total
         if isinstance(context, Sequence) and not isinstance(context, (str, bytes)):
             return self.count_messages(context)

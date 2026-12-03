@@ -39,19 +39,21 @@ class ContextManager:
 
     def build_context(self, conversation_id: str, messages, *, current_message: ContextMessage,
                       token_budget: int, system_messages=(), summary: str | None = None,
-                      strategy: ContextStrategy | None = None) -> ContextSnapshot:
+                      strategy: ContextStrategy | None = None, relevant_memories=()) -> ContextSnapshot:
         active_strategy = strategy or self.strategy
         system = list(system_messages)
         reserve = self.counter.count_messages(system) + self.counter.count_message(current_message)
         summary_cost = self.counter.count_text(summary) if summary else 0
-        available = token_budget - reserve - summary_cost
+        memory_cost = sum(self.counter.count_text(memory.content) + 4 for memory in relevant_memories)
+        available = token_budget - reserve - summary_cost - memory_cost
         if available < 0: raise ValueError("System instructions, summary, and current request exceed token budget")
         chosen = active_strategy.select(messages, counter=self.counter, budget=available)
         combined = [*system, *chosen, current_message]
-        estimated = self.counter.count_messages(combined) + summary_cost
+        estimated = self.counter.count_messages(combined) + summary_cost + memory_cost
         if estimated > token_budget: raise ValueError("Required context exceeds token budget")
         return ContextSnapshot(conversation_id=conversation_id, current_message=current_message,
                                summary=summary, recent_messages=[*system, *chosen],
+                               relevant_memories=list(relevant_memories),
                                estimated_tokens=estimated, token_budget=token_budget,
                                metadata=ContextMetadata(strategy=active_strategy.name,
                                    truncated=len(chosen) < len(messages),
