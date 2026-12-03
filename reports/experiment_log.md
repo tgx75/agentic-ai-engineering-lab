@@ -303,20 +303,60 @@ Trace 记录。
 
 # E3 --- State & Memory
 
-**阶段状态：待开发**
+**阶段状态：E3.1–E3.3 已完成；E3.4 Long-term Memory 与 E3.5 Memory Retrieval 待开发**
+
+## E3.1 Schema 定向审查与修复（2026-12-03）
+
+- 确认 Schema 模块位于 `experiments/e3_state_memory/schemas/`，包导出位于该目录的 `__init__.py`；根 `experiments/__init__.py` 未包含错误导出，无需修改。
+- `MemoryScope` 支持 USER、PROJECT、CONVERSATION、TASK；未加入 Agent Scope。
+- ContextSnapshot 校验 `estimated_tokens <= token_budget`，token 估算仍由外部 TokenCounter 负责。
+- Conversation、Message、Memory、ContextMessage 和 ContextMetadata 的元数据值使用 Pydantic `JsonValue` 限定为 JSON 可序列化类型。
+- `agentic_lab` 环境原有 OpenAI SDK 为 3.61.0，超出 requirements.txt 的 `<3.0` 约束；只调整该 SDK 后版本为 2.54.0，未升级其他依赖。
+- 回归结果：E3 为 54 passed（0 failed、0 skipped）；E1/E2 为 78 passed（0 failed、0 skipped）；全量 tests 为 132 passed（0 failed、0 skipped）。
+- 上述回归均使用 `agentic_lab` Conda 环境执行。SQLite 尚未实现或测试。
+
+## E3.2 SQLite Storage & Conversation Manager（2026-12-03）
+
+- 使用 Python `sqlite3` 标准库，数据库默认路径 `data/agentic_lab.db`，通过 `PRAGMA user_version` 执行版本 1 初始迁移。
+- 建立 conversations、messages、memories、memory_sources、execution_links 五表；连接均启用外键，消息序号由事务内分配并受 `(conversation_id, sequence_no)` 唯一约束保护。
+- 写事务采用 `BEGIN IMMEDIATE`，异常回滚；连接按操作创建并关闭。JSON 采用标准库序列化并拒绝 NaN/Infinity 及不可序列化对象。
+- Conversation Manager 支持会话 CRUD/归档/软删除/物理删除、消息插入及有序/最近消息查询；物理删除级联消息、来源和执行关联，保留独立长期记忆本体。
+- 测试全部使用临时 SQLite 文件。E3：66 passed；E1/E2：78 passed；全量：144 passed；各组失败与跳过均为 0。
+- 已完成锁等待超时、事务回滚、重开持久化、序号独立性、重复键和外键约束测试。未运行真实数据库文件或 LLM API。
+
+### E3.2 最终代码审查修复
+
+- Execution Links 使用 `(message_id, conversation_id)` 复合外键；错误会话组合被拒绝，物理删除会话时执行关联级联删除。
+- `Database(":memory:")` 明确报错，避免每操作独立连接造成的伪支持。
+- ACTIVE 可读写、ARCHIVED 只读并可恢复、DELETED 普通接口隐藏且拒写；软删除保留历史数据。
+- 增加 Migration 失败原子回滚测试，确认表与 `user_version` 均未部分更新；重复初始化和未来版本拒绝均覆盖。
+- 最终回归：E3 70 passed（0 failed、0 skipped，1.02 秒）；E1/E2 78 passed（0 failed、0 skipped，2.18 秒）；全量 148 passed（0 failed、0 skipped，2.78 秒）。
+
+### E3.2 后续最终修复与验收
+
+- `update_conversation()` 在写入事务内使用 Conversation Pydantic Schema 校验 metadata；`metadata=None` 保留现有值。
+- `update_conversation()`、`archive_conversation()` 的状态检查和更新处于同一事务，处理并发更新/删除竞争，避免已删除会话被意外恢复。
+- 非法 metadata（list、string、number）验证失败后事务回滚；测试确认原 metadata 完全不变，并验证更新后 Repository 可重新读取。
+- 最终修复验收结果：E3 **82 passed**；全项目 **160 passed**；failed **0**；skipped **0**。该结果记录 E3.2 阶段验收，不覆盖上方早期回归记录。
 
 计划研究：
 
 -   Conversation State。
--   Short-term Memory。
 -   Long-term Memory。
--   Context Window Management。
 -   Persistent Memory Storage。
 -   Memory Retrieval and Update。
 
 开始开发后，持续在本节追加设计、实现、测试和实验结果。
 
 ------------------------------------------------------------------------
+
+## E3.3 Working Memory & Context Engineering（2026-12-03）
+
+- 新增可替换 TokenCounter 与确定性近似计数器；没有加入专用 tokenizer 依赖。所有估算均明确标记为启发式，不视为模型精确 token 数。
+- 实现 Last-N、Token Budget、Summary + Recent 策略、ContextManager、ContextBuilder 和可注入摘要器。摘要保存于会话 metadata，不改写原始消息。
+- 工具调用组以 assistant metadata 中的 `tool_calls[].id` 和 tool metadata 中的 `tool_call_id` 配对；不完整调用组及孤立 tool 消息不放入上下文。
+- 固定标注数据集使用临时 SQLite，每种策略重复 200 次。最终复跑的实际均值/p95 延迟（毫秒）：Last-N 4.214/5.847，Token Budget 4.285/6.070，Summary + Recent 4.200/5.737。历史事实保留率分别为 0/3、3/3、2/3；三者均保留当前请求及完整工具调用组，预算违规均为 0/200。
+- 最终详细回归：E3 101 passed（0 failed、0 skipped，3.18 秒）；全量 179 passed（0 failed、0 skipped，6.25 秒）。策略比较仅适用于本次小型合成样本，不外推为普遍质量结论。
 
 # E4 --- Retrieval-Augmented Generation (RAG)
 
